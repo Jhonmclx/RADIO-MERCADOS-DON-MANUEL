@@ -598,9 +598,11 @@
     if (rsSong) { song = rsSong; resumeAt = rs.pos; }
     else if (man.shuffle) song = pickFromBag('songs', man.songs);
     else { song = man.songs[B.songIdx % man.songs.length]; B.songIdx++; }
-    blobUrl(song.url).then(function (u) {
-      B.urls.push(u);
-      B.songStartPos = resumeAt;
+    songUrl(song).then(function (u) {
+      // La canción anterior se suelta de la memoria de una vez (una mezcla de 1 hora pesa ~60 MB).
+      if (B.songUrl && B.songUrl.indexOf('blob:') === 0) { try { URL.revokeObjectURL(B.songUrl); } catch (e) { /* ignore */ } }
+      B.songUrl = u;
+      B.songStartPos = resumeAt; B.songLastT = -1; B.songStuck = 0;
       if (resumeAt > 0) {
         var seek = function () { ba.removeEventListener('loadedmetadata', seek); try { ba.currentTime = resumeAt; } catch (e) { /* ignore */ } };
         ba.addEventListener('loadedmetadata', seek);
@@ -611,8 +613,39 @@
       ba.onended = function () { B.songPlaying = false; B.songsSince++; nextBackupItem(); };
       var p = ba.play(); if (p && p['catch']) p.then(function () { if (!P.soundOn) { P.soundOn = true; $('unmute').className = 'screen hidden'; } }, function () { askForSound(); });
     })['catch'](function () { setTimeout(nextBackupItem, 1000); });
-    while (B.urls.length > 6) { try { URL.revokeObjectURL(B.urls.shift()); } catch (e) { /* ignore */ } }
+    while (B.urls.length > 4) { try { URL.revokeObjectURL(B.urls.shift()); } catch (e) { /* ignore */ } }
   }
+
+  // Canciones: si el service worker controla la página, el audio se pide por dirección normal y él lo entrega
+  // desde la copia del TV por partes (no se carga entero en la RAM). Si no, se usa blob como siempre, salvo que el
+  // archivo sea muy grande para la memoria del TV.
+  function songUrl(song) {
+    var sw = navigator.serviceWorker && navigator.serviceWorker.controller;
+    if (sw) return caches.open(BACKUP_CACHE).then(function (c) { return c.match(song.url); }).then(function (r) {
+      if (!r) throw new Error('no está en el respaldo');
+      return location.origin + song.url;
+    });
+    return blobUrl(song.url);
+  }
+
+  // Si una canción da error o se queda quieta 20 s, se salta a lo siguiente (antes la radio quedaba callada).
+  function songFailed(why) {
+    var ba = $('baudio');
+    if (!P.backup.active || !B.songPlaying || B.current) return;
+    logEvent('musica_error', { motivo: why, songId: B.nowSong && B.nowSong.id, titulo: B.nowSong && B.nowSong.title });
+    B.songPlaying = false; ba.onended = null; B.resume = null; lsSet('rmdm-resume-' + SLUG, null);
+    try { ba.pause(); ba.removeAttribute('src'); ba.load(); } catch (e) { /* ignore */ }
+    B.songsSince++; setTimeout(nextBackupItem, 500);
+  }
+  $('baudio').addEventListener('error', function () { var e = $('baudio').error; songFailed('error del audio' + (e ? ' (código ' + e.code + ')' : '')); });
+  setInterval(function () {
+    var ba = $('baudio');
+    if (!P.backup.active || !B.songPlaying || B.current || B.cutting || ba.paused || !P.soundOn) { B.songStuck = 0; B.songLastT = -1; return; }
+    var t = ba.currentTime || 0;
+    if (t === B.songLastT) { B.songStuck += 5; if (B.songStuck >= 20) { B.songStuck = 0; songFailed('la canción no avanza'); } }
+    else B.songStuck = 0;
+    B.songLastT = t;
+  }, 5000);
 
   // Duración máxima por canción (para remixes largos): al llegar al tope configurado en el panel, la canción baja
   // el volumen en ~3 s y se da por terminada; sigue lo que toque (bloque comercial u otra canción).
