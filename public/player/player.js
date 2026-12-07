@@ -553,13 +553,23 @@
       })['catch'](function () { B.songsSince = 0; setTimeout(nextBackupItem, 1000); });
       return;
     }
-    var song;
-    if (man.shuffle) song = pickFromBag('songs', man.songs);
+    var song; var resumeAt = 0;
+    // Mezcla larga cortada por la duración máxima: después de los comerciales sigue donde iba (no vuelve al inicio).
+    var rs = B.resume; B.resume = null; lsSet('rmdm-resume-' + SLUG, null);
+    var rsSong = rs && man.maxSongSeconds && man.songs.filter(function (x) { return x.id === rs.id && x.sha256 === rs.sha; })[0];
+    if (rsSong) { song = rsSong; resumeAt = rs.pos; }
+    else if (man.shuffle) song = pickFromBag('songs', man.songs);
     else { song = man.songs[B.songIdx % man.songs.length]; B.songIdx++; }
     blobUrl(song.url).then(function (u) {
       B.urls.push(u);
+      B.songStartPos = resumeAt;
+      if (resumeAt > 0) {
+        var seek = function () { ba.removeEventListener('loadedmetadata', seek); try { ba.currentTime = resumeAt; } catch (e) { /* ignore */ } };
+        ba.addEventListener('loadedmetadata', seek);
+      }
       ba.src = u; B.songPlaying = true; B.nowSong = song; updateNowPlaying(); B.songToken = (B.songToken || 0) + 1; B.cutting = false;
-      try { ba.volume = 1; } catch (e) { /* ignore */ }
+      try { ba.volume = resumeAt > 0 ? 0 : 1; } catch (e) { /* ignore */ }
+      if (resumeAt > 0) fadeIn(B.songToken);
       ba.onended = function () { B.songPlaying = false; B.songsSince++; nextBackupItem(); };
       var p = ba.play(); if (p && p['catch']) p.then(function () { if (!P.soundOn) { P.soundOn = true; $('unmute').className = 'screen hidden'; } }, function () { askForSound(); });
     })['catch'](function () { setTimeout(nextBackupItem, 1000); });
@@ -572,7 +582,7 @@
     var man = P.backup.manifest; var ba = $('baudio');
     var max = man && Number(man.maxSongSeconds) || 0;
     if (!max || !P.backup.active || !B.songPlaying || B.cutting || B.current) return;
-    if ((ba.currentTime || 0) < max) return;
+    if ((ba.currentTime || 0) - (B.songStartPos || 0) < max) return; // se cuenta desde donde empezó este tramo
     B.cutting = true;
     var token = B.songToken; var steps = 15; var i = 0;
     logEvent('cancion_cortada', { segundos: max, songId: B.nowSong && B.nowSong.id });
@@ -583,10 +593,26 @@
       clearInterval(fade);
       var done = ba.onended; ba.onended = null;
       B.songPlaying = false; B.cutting = false;
+      // Si a la mezcla le queda más de 45 s, se guarda por dónde iba (unos segundos antes, lo que se desvaneció).
+      var pos = Math.max(0, (ba.currentTime || 0) - 3); var dur = ba.duration;
+      if (B.nowSong && isFinite(dur) && dur - pos > 45) {
+        B.resume = { id: B.nowSong.id, sha: B.nowSong.sha256, pos: pos };
+        lsSet('rmdm-resume-' + SLUG, B.resume);
+      }
       try { ba.pause(); ba.volume = 1; } catch (e) { /* ignore */ }
       if (done) done(); else { B.songsSince++; nextBackupItem(); }
     }, 200);
   }
+  // Al retomar una mezcla, el volumen sube en ~2 s para que no entre de golpe.
+  function fadeIn(token) {
+    var ba = $('baudio'); var i = 0;
+    var t = setInterval(function () {
+      if (token !== B.songToken) { clearInterval(t); return; }
+      i++; try { ba.volume = Math.min(1, i / 10); } catch (e) { /* ignore */ }
+      if (i >= 10) clearInterval(t);
+    }, 200);
+  }
+  B.resume = lsGet('rmdm-resume-' + SLUG, null); // sigue la mezcla aunque el TV se recargue (p. ej. al actualizarse)
   $('baudio').addEventListener('timeupdate', checkSongLimit);
   setInterval(checkSongLimit, 1000); // por si el TV no envía «timeupdate» con regularidad
 

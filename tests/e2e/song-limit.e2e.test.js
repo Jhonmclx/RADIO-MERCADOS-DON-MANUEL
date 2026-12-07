@@ -9,8 +9,8 @@ import { startServer, AdminClient, makeFixtures, waitFor, tmpDir, ROOT } from '.
 
 const DIR = path.join(ROOT, 'tests', 'fixtures', 'generated');
 const FIX = makeFixtures(DIR);
-const LONG = path.join(DIR, 'remix-largo.mp3');
-if (!fs.existsSync(LONG)) execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=500:sample_rate=44100:duration=90', '-c:a', 'libmp3lame', '-b:a', '64k', LONG]);
+const LONG = path.join(DIR, 'remix-largo-150.mp3');
+if (!fs.existsSync(LONG)) execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=500:sample_rate=44100:duration=150', '-c:a', 'libmp3lame', '-b:a', '64k', LONG]);
 const PW = process.env.PLAYWRIGHT_MODULE || '/opt/npm-tools/node_modules/playwright/index.mjs';
 let chromium = null;
 try { ({ chromium } = await import(fs.existsSync(PW) ? PW : 'playwright')); } catch { /* sin Playwright */ }
@@ -38,16 +38,19 @@ test('duración máxima: la canción se corta y entra el comercial', { skip: !ch
     await page.evaluate(() => { document.getElementById('baudio').currentTime = 50; });
     await page.waitForTimeout(2500);
     assert.equal(await page.evaluate(() => !document.getElementById('baudio').paused && !window.RMDM_video.B.current), true, 'antes de 60 s la canción sigue');
-    // Se adelanta a 59 s: debe cortarse (~3 s de desvanecimiento) y empezar el comercial, sin esperar los 90 s
+    // Se adelanta a 59 s: debe cortarse (~3 s de desvanecimiento) y empezar el comercial, sin esperar los 150 s
     await page.evaluate(() => { document.getElementById('baudio').currentTime = 59; });
     await waitFor(async () => page.evaluate(() => !!window.RMDM_video.B.current), { timeout: 15_000, label: 'comercial después del corte' });
     const st = await page.evaluate(() => { const a = document.getElementById('baudio'); return { paused: a.paused, t: a.currentTime, vol: a.volume }; });
     assert.equal(st.paused, true, 'la canción quedó detenida');
     assert.ok(st.t < 80, `se cortó antes del final (t=${st.t})`);
     assert.equal(st.vol, 1, 'el volumen queda listo para la siguiente canción');
-    // Al terminar el comercial vuelve la música desde el principio
+    // Al terminar el comercial, la mezcla sigue donde iba (cerca del segundo 59), no desde el principio
     await page.evaluate(() => { const v = document.getElementById('bvideo'); v.currentTime = Math.max(0, v.duration - 0.2); });
-    await waitFor(async () => page.evaluate(() => { const a = document.getElementById('baudio'); return !a.paused && !window.RMDM_video.B.current && a.currentTime < 20; }), { timeout: 20_000, label: 'vuelve la música' });
+    await waitFor(async () => page.evaluate(() => { const a = document.getElementById('baudio'); return !a.paused && !window.RMDM_video.B.current && a.currentTime > 50 && a.currentTime < 75; }), { timeout: 20_000, label: 'la mezcla sigue donde iba' });
+    // Y el nuevo tramo no se corta enseguida: cuenta 60 s desde donde retomó
+    await page.waitForTimeout(4000);
+    assert.equal(await page.evaluate(() => !document.getElementById('baudio').paused && !window.RMDM_video.B.current && document.getElementById('baudio').volume === 1), true, 'el tramo retomado sigue sonando a volumen normal');
 
     // Sin límite (0): la canción no se corta
     await admin.put('/api/admin/settings', { songsBetweenAds: 1, adsPerBlock: 1, maxSongSeconds: 0, musicShuffle: false });

@@ -263,7 +263,7 @@ RENDER.emision = async (el) => {
           <label class="f">Comerciales por bloque<select id="apb">${[1, 2, 3, 4, 5].map((n) => `<option ${n === cfg.adsPerBlock ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
           <label class="f">Duración máxima de cada canción<select id="msl">${[[0, 'Sin límite (completa)'], [120, '2 minutos'], [150, '2 min 30 s'], [180, '3 minutos'], [240, '4 minutos'], [300, '5 minutos']].map(([v, t]) => `<option value="${v}" ${v === (cfg.maxSongSeconds || 0) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
           <label class="check"><input type="checkbox" id="shuf" ${cfg.musicShuffle ? 'checked' : ''}> Orden aleatorio (música y comerciales)</label>
-          <p class="small muted" style="grid-column:1/-1;margin:0">Útil para remixes largos: si la canción pasa de ese tiempo, baja el volumen suavemente y sigue lo que toque (comerciales u otra canción). Si termina antes, pasa normal.</p>
+          <p class="small muted" style="grid-column:1/-1;margin:0">Útil para remixes largos: si la canción pasa de ese tiempo, baja el volumen suavemente y sigue lo que toque (comerciales u otra canción). Si es una mezcla larga, después de los comerciales continúa donde iba. Si termina antes, pasa normal.</p>
         </div>
         <div class="btn-row" style="margin-top:14px"><button class="btn primary" id="saveRule">Guardar regla</button><span class="small muted">Versión de configuración actual: v${cfg.configVersion}</span></div>
       </div></div>
@@ -638,7 +638,7 @@ RENDER.musica = async (el) => {
     busy = true; let ok = 0;
     $('#mbarw', el).classList.remove('hidden');
     for (const [i, f] of files.entries()) {
-      if (f.size > 60 * 1048576) { toast(`${f.name}: supera 60 MB.`, true); continue; }
+      if (f.size > 300 * 1048576) { toast(`${f.name}: supera 300 MB.`, true); continue; }
       try {
         await uploadFile(`/api/admin/music/upload?${new URLSearchParams({ filename: f.name || 'cancion' })}`, f, (p) => {
           $('#mstat', el).textContent = `Subiendo ${i + 1} de ${files.length}: ${f.name} (${(p * 100).toFixed(0)}%)`;

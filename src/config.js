@@ -70,7 +70,7 @@ export function buildConfig(env = process.env) {
     engineTickMs: num(env.ENGINE_TICK_MS, 250),
     uploads: {
       maxAdMB: num(env.MAX_AD_UPLOAD_MB, 2048),
-      maxMusicMB: num(env.MAX_MUSIC_UPLOAD_MB, 60),
+      maxMusicMB: num(env.MAX_MUSIC_UPLOAD_MB, 300) // mezclas/remixes de ~1 hora,
     },
     admin: {
       initialUser: env.ADMIN_USER || '',
