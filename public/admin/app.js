@@ -261,7 +261,9 @@ RENDER.emision = async (el) => {
         <div class="form-grid">
           <label class="f">Canciones entre comerciales<div class="stepper"><button type="button" data-step="-1">−</button><output id="sba">${cfg.songsBetweenAds}</output><button type="button" data-step="1">+</button></div></label>
           <label class="f">Comerciales por bloque<select id="apb">${[1, 2, 3, 4, 5].map((n) => `<option ${n === cfg.adsPerBlock ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+          <label class="f">Duración máxima de cada canción<select id="msl">${[[0, 'Sin límite (completa)'], [120, '2 minutos'], [150, '2 min 30 s'], [180, '3 minutos'], [240, '4 minutos'], [300, '5 minutos']].map(([v, t]) => `<option value="${v}" ${v === (cfg.maxSongSeconds || 0) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
           <label class="check"><input type="checkbox" id="shuf" ${cfg.musicShuffle ? 'checked' : ''}> Orden aleatorio (música y comerciales)</label>
+          <p class="small muted" style="grid-column:1/-1;margin:0">Útil para remixes largos: si la canción pasa de ese tiempo, baja el volumen suavemente y sigue lo que toque (comerciales u otra canción). Si termina antes, pasa normal.</p>
         </div>
         <div class="btn-row" style="margin-top:14px"><button class="btn primary" id="saveRule">Guardar regla</button><span class="small muted">Versión de configuración actual: v${cfg.configVersion}</span></div>
       </div></div>
@@ -285,7 +287,7 @@ RENDER.emision = async (el) => {
     $$('[data-step]', el).forEach((b) => b.addEventListener('click', () => { val = Math.min(20, Math.max(1, val + Number(b.dataset.step))); $('#sba', el).textContent = val; }));
     $('#saveRule', el).addEventListener('click', async () => {
       try {
-        const r = await api('PUT', '/api/admin/settings', { songsBetweenAds: val, adsPerBlock: Number($('#apb', el).value), musicShuffle: $('#shuf', el).checked });
+        const r = await api('PUT', '/api/admin/settings', { songsBetweenAds: val, adsPerBlock: Number($('#apb', el).value), maxSongSeconds: Number($('#msl', el).value), musicShuffle: $('#shuf', el).checked });
         toast(r.message); draw();
       } catch (e) { fail(e); }
     });
@@ -715,7 +717,7 @@ RENDER.programacion = async (el) => {
       <select data-i="${i}" data-k="weekday">${DAYS.map((d, n) => `<option value="${n}" ${n === h.weekday ? 'selected' : ''}>${d}</option>`).join('')}</select>
       <input type="time" data-i="${i}" data-k="start" value="${h.start}"> a <input type="time" data-i="${i}" data-k="end" value="${h.end}">
       <button class="btn sm ghost-danger" data-del="${i}">Quitar</button></div>`).join('') || '<p class="muted">Sin franjas: la radio quedará fuera del horario todo el tiempo.</p>';
-  const PATCH_LABEL = { songs_between_ads: 'Canciones entre comerciales', ads_per_block: 'Comerciales por bloque', music_paused: 'Música en pausa', ads_paused: 'Publicidad en pausa' };
+  const PATCH_LABEL = { songs_between_ads: 'Canciones entre comerciales', ads_per_block: 'Comerciales por bloque', music_paused: 'Música en pausa', ads_paused: 'Publicidad en pausa', max_song_seconds: 'Duración máxima de canción (s)' };
   el.innerHTML = `<div class="grid g2">
     <div class="card"><h2>Horario de emisión <span class="small muted">${esc(sch.timezone)} · ahora ${esc(sch.nowLocal)}</span></h2>
       <div id="week">${drawWeek()}</div>

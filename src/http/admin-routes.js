@@ -474,7 +474,7 @@ export function registerAdminRoutes(router, app) {
   const settingsView = () => {
     const s = db.getSettings();
     return { songsBetweenAds: s.songs_between_ads, adsPerBlock: s.ads_per_block, musicShuffle: !!s.music_shuffle,
-      musicPaused: !!s.music_paused, adsPaused: !!s.ads_paused, engineMode: s.engine_mode, configVersion: s.config_version };
+      musicPaused: !!s.music_paused, adsPaused: !!s.ads_paused, maxSongSeconds: Number(s.max_song_seconds) || 0, engineMode: s.engine_mode, configVersion: s.config_version };
   };
   router.get('/api/admin/settings', auth, (req, res) => json(res, 200, settingsView()));
   router.put('/api/admin/settings', mutate, async (req, res, ctx) => {
@@ -484,6 +484,11 @@ export function registerAdminRoutes(router, app) {
       ads_per_block: int(b.adsPerBlock ?? 1, { name: 'comerciales por bloque', min: 1, max: 5 }),
       music_shuffle: bool(b.musicShuffle),
     };
+    if (b.maxSongSeconds != null && b.maxSongSeconds !== '') {
+      const m = int(b.maxSongSeconds, { name: 'duración máxima de cada canción', min: 0, max: 1800 });
+      if (m !== 0 && m < 60) throw new HttpError(400, 'La duración máxima de cada canción debe ser de al menos 1 minuto (o 0 para sin límite).');
+      patch.max_song_seconds = m;
+    }
     db.setSettings(patch, { bump: false });
     const r = changed(ctx, 'cambiar_reglas', 'settings', null, patch);
     json(res, 200, { ok: true, settings: settingsView(), appliedToNext: r.replanned,

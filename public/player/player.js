@@ -558,11 +558,37 @@
     else { song = man.songs[B.songIdx % man.songs.length]; B.songIdx++; }
     blobUrl(song.url).then(function (u) {
       B.urls.push(u);
-      ba.src = u; B.songPlaying = true; B.nowSong = song; updateNowPlaying(); ba.onended = function () { B.songPlaying = false; B.songsSince++; nextBackupItem(); };
+      ba.src = u; B.songPlaying = true; B.nowSong = song; updateNowPlaying(); B.songToken = (B.songToken || 0) + 1; B.cutting = false;
+      try { ba.volume = 1; } catch (e) { /* ignore */ }
+      ba.onended = function () { B.songPlaying = false; B.songsSince++; nextBackupItem(); };
       var p = ba.play(); if (p && p['catch']) p.then(function () { if (!P.soundOn) { P.soundOn = true; $('unmute').className = 'screen hidden'; } }, function () { askForSound(); });
     })['catch'](function () { setTimeout(nextBackupItem, 1000); });
     while (B.urls.length > 6) { try { URL.revokeObjectURL(B.urls.shift()); } catch (e) { /* ignore */ } }
   }
+
+  // Duración máxima por canción (para remixes largos): al llegar al tope configurado en el panel, la canción baja
+  // el volumen en ~3 s y se da por terminada; sigue lo que toque (bloque comercial u otra canción).
+  function checkSongLimit() {
+    var man = P.backup.manifest; var ba = $('baudio');
+    var max = man && Number(man.maxSongSeconds) || 0;
+    if (!max || !P.backup.active || !B.songPlaying || B.cutting || B.current) return;
+    if ((ba.currentTime || 0) < max) return;
+    B.cutting = true;
+    var token = B.songToken; var steps = 15; var i = 0;
+    logEvent('cancion_cortada', { segundos: max, songId: B.nowSong && B.nowSong.id });
+    var fade = setInterval(function () {
+      if (token !== B.songToken || !B.songPlaying) { clearInterval(fade); B.cutting = false; try { ba.volume = 1; } catch (e) { /* ignore */ } return; }
+      i++; try { ba.volume = Math.max(0, 1 - i / steps); } catch (e) { /* ignore */ }
+      if (i < steps) return;
+      clearInterval(fade);
+      var done = ba.onended; ba.onended = null;
+      B.songPlaying = false; B.cutting = false;
+      try { ba.pause(); ba.volume = 1; } catch (e) { /* ignore */ }
+      if (done) done(); else { B.songsSince++; nextBackupItem(); }
+    }, 200);
+  }
+  $('baudio').addEventListener('timeupdate', checkSongLimit);
+  setInterval(checkSongLimit, 1000); // por si el TV no envía «timeupdate» con regularidad
 
   // Registra en el panel (Eventos recientes) por qué el TV no muestra el video, para poder diagnosticarlo.
   var lastVideoProblem = 0;

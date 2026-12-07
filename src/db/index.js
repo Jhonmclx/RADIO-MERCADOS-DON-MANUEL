@@ -15,6 +15,7 @@ export const DEFAULT_SETTINGS = {
   music_shuffle: false,
   music_paused: false,
   ads_paused: false,
+  max_song_seconds: 0, // 0 = sin límite; si no, la canción se corta (con desvanecimiento) a esos segundos
   engine_mode: 'running', // running | stopped
   config_version: 1,
 };
