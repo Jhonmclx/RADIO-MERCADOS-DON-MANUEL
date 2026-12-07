@@ -350,8 +350,9 @@
         P.seqs = P.seqs.filter(function (s) { return seqs.indexOf(s) < 0; });
         P.lastError = null;
         if (d.serverNow) { /* reloj ya sincronizado; se corrige periódicamente con syncClock */ }
-        if (LOCAL && P.backup.manifest && d.configVersion != null && d.configVersion !== P.backup.manifest.configVersion && !B.refreshing) {
-          B.refreshing = true; downloadBackup(function () { B.refreshing = false; applyLocalSettings(); });
+        if (LOCAL && P.backup.manifest && d.configVersion != null && d.configVersion !== P.backup.manifest.configVersion && !B.refreshing && now() > (B.refreshRetryAt || 0)) {
+          B.refreshing = true;
+          downloadBackup(function (err) { B.refreshing = false; B.refreshRetryAt = err ? now() + 5 * 60e3 : 0; applyLocalSettings(); }); // si falla, reintenta en 5 min, no cada 30 s
         }
         if (d.playerVersion && P.playerVersion && d.playerVersion !== P.playerVersion) scheduleSelfUpdate();
         P.configVersion = d.configVersion;
@@ -395,8 +396,13 @@
     if (why) { P.backup.status = why; return done(new Error(why)); }
     http('GET', API + '/backup-manifest?_=' + now() + (LOCAL ? '&modo=local' : ''), null, function (err, man) {
       if (err || !man) return done(err || new Error('sin respuesta'));
-      var items = man.ads.concat(man.songs);
-      if (!items.length) { P.backup.status = 'sin contenido autorizado para respaldo'; return done(new Error(P.backup.status)); }
+      // Las canciones más livianas primero: las mezclas de 1 hora (50+ MB) quedan de últimas y no frenan lo demás.
+      // Las que hace poco no cupieron o se cortaron se saltan un rato (antes se volvían a bajar enteras en cada revisión).
+      var skip = lsGet('rmdm-skip-' + SLUG, {}); var tNow = now();
+      var songsToGet = man.songs.slice().sort(function (a, b) { return (a.bytes || 0) - (b.bytes || 0); })
+        .filter(function (s) { return !(skip[s.sha256] && skip[s.sha256] > tNow); });
+      var items = man.ads.concat(songsToGet);
+      if (!man.ads.length && !man.songs.length) { P.backup.status = 'sin contenido autorizado para respaldo'; return done(new Error(P.backup.status)); }
       var total = 0; for (var i = 0; i < items.length; i++) total += items[i].bytes || 0;
       // Antes, si al TV no le alcanzaba el espacio para TODO (p. ej. 880 MB con 156 canciones), la descarga fallaba
       // completa: los comerciales viejos ya se habían borrado y la lista nueva no se usaba, así que el TV quedaba
@@ -415,17 +421,25 @@
             return Promise.all(removals).then(function () {
               // Descarga secuencial para no competir con la señal en vivo. Un archivo que falla no detiene los demás;
               // si se llena el espacio, se dejan de bajar canciones (los comerciales van primero en la lista).
-              var seq = Promise.resolve(); var n = 0; var full = false; var failed = 0;
+              var seq = Promise.resolve(); var n = 0; var full = false; var failed = 0; var fresh = 0;
               items.forEach(function (it, idx) {
                 var isAd = idx < man.ads.length;
                 seq = seq.then(function () {
                   if (full && !isAd) return;
-                  return cache.match(it.url).then(function (hit) { if (!hit) return cache.add(it.url); }).then(function () {
+                  return cache.match(it.url).then(function (hit) { if (!hit) return cache.add(it.url).then(function () { fresh++; }); }).then(function () {
                     n++; if (LOCAL && !P.backup.active) showWait('Descargando música y comerciales…', n + ' de ' + items.length + ' archivos (solo la primera vez)');
+                    // Primera descarga: apenas hay comerciales y una canción, empieza a sonar; lo demás sigue bajando.
+                    if (!isAd && LOCAL && !P.backup.active) return startWithCached(man);
                   }, function (e) {
                     failed++;
                     if (isAd) P.backup.adErr = 'descarga comercial: ' + ((e && (e.name || e.message)) || 'error');
-                    if (e && (e.name === 'QuotaExceededError' || /quota/i.test(e.message || ''))) full = true;
+                    var quota = e && (e.name === 'QuotaExceededError' || /quota/i.test(e.message || ''));
+                    if (quota) full = true;
+                    if (!isAd) { // no cupo: 12 h sin intentarla; se cortó: 30 min
+                      skip[it.sha256] = now() + (quota ? 12 * 3600e3 : 30 * 60e3);
+                      for (var h in skip) if (skip[h] < now()) delete skip[h];
+                      lsSet('rmdm-skip-' + SLUG, skip);
+                    }
                   });
                 });
               });
@@ -434,7 +448,7 @@
                 var has = function (it) { return !!got[location.origin + it.url]; };
                 var eff = {}; for (var k in man) if (Object.prototype.hasOwnProperty.call(man, k)) eff[k] = man[k];
                 eff.ads = man.ads.filter(has); eff.songs = man.songs.filter(has);
-                return { eff: eff, full: full, failed: failed };
+                return { eff: eff, full: full, failed: failed, fresh: fresh };
               });
             });
           });
@@ -446,8 +460,10 @@
           var partial = eff.ads.length < man.ads.length || eff.songs.length < man.songs.length;
           P.backup.status = (partial ? 'parcial' + (r.full ? ' (sin espacio en el TV)' : '') + ': ' : 'listo: ') +
             eff.ads.length + ' de ' + man.ads.length + ' comercial(es), ' + eff.songs.length + ' de ' + man.songs.length + ' canción(es)';
-          logEvent(partial ? 'respaldo_parcial' : 'respaldo_descargado', { version: man.version, bytes: total,
+          // Solo se anota en el panel cuando de verdad bajó algo nuevo (antes se anotaba en cada revisión).
+          if (r.fresh > 0 || !P.backup.loggedOnce) logEvent('respaldo_descargado', { version: man.version, nuevos: r.fresh, bytes: total, parcial: partial,
             comerciales: eff.ads.length + '/' + man.ads.length, canciones: eff.songs.length + '/' + man.songs.length, sinEspacio: r.full });
+          P.backup.loggedOnce = true;
           done(null);
           // Si faltó algún comercial (descarga cortada), se reintenta en 2 minutos en vez de esperar una hora.
           if (eff.ads.length < man.ads.length && !P.backup.adRetry) {
@@ -460,6 +476,28 @@
         done(e);
       });
     });
+  }
+
+  // Lo que de verdad está guardado en el TV, según una lista (para sonar ya, sin esperar descargas).
+  function cachedManifest(man) {
+    return caches.open(BACKUP_CACHE).then(function (c) { return c.keys(); }).then(function (keys) {
+      var got = {}; keys.forEach(function (k) { got[k.url] = true; });
+      var has = function (it) { return !!got[location.origin + it.url]; };
+      var eff = {}; for (var k in man) if (Object.prototype.hasOwnProperty.call(man, k)) eff[k] = man[k];
+      eff.ads = (man.ads || []).filter(has); eff.songs = (man.songs || []).filter(has);
+      return eff;
+    });
+  }
+  function startWithCached(man) {
+    if (!man || P.backup.active) return Promise.resolve(false);
+    return cachedManifest(man).then(function (eff) {
+      if (P.backup.active || (!eff.songs.length && !eff.ads.length)) return false;
+      if (!eff.songs.length && !man.musicPaused) return false; // espera al menos una canción
+      P.backup.manifest = eff; P.backup.ready = true;
+      if (P.backup.status === 'sin evaluar') P.backup.status = 'listo (descargado previamente)';
+      startBackup(); if (P.backup.active) hideWait();
+      return P.backup.active;
+    })['catch'](function () { return false; });
   }
 
   function checkCachedBackup() {
@@ -808,8 +846,10 @@
       if (P.backup.active) hideWait();
     }
     if (P.backup.ready && P.backup.manifest) go(); // ya descargado antes: arranca de inmediato sin Internet
-    // La pantalla de descarga solo se muestra si todavía no hay nada que reproducir (antes tapaba el video
-    // cuando el TV ya tenía todo guardado: se oía el sonido pero se veía solo el logo).
+    // Si el TV ya tiene música guardada, suena YA con eso y lo nuevo se baja por detrás. Antes, al recargarse
+    // (al prender el TV o al actualizarse), mostraba «Descargando…» y no sonaba hasta bajar todo lo nuevo.
+    var saved = !P.backup.active && P.backup.manifest;
+    (saved ? startWithCached(P.backup.manifest) : Promise.resolve(false)).then(function () {
     if (!P.backup.active) showWait('Descargando música y comerciales…', 'Solo la primera vez');
     downloadBackup(function (err) {
       if (!err) return go();
@@ -817,6 +857,7 @@
       if (P.backup.active) return;
       showWait('No se pudo descargar la programación', (P.backup.status || '') + ' — reintentando en 30 s');
       setTimeout(startLocal, 30000);
+    });
     });
   }
 
