@@ -261,7 +261,7 @@ RENDER.emision = async (el) => {
         <div class="form-grid">
           <label class="f">Canciones entre comerciales<div class="stepper"><button type="button" data-step="-1">−</button><output id="sba">${cfg.songsBetweenAds}</output><button type="button" data-step="1">+</button></div></label>
           <label class="f">Comerciales por bloque<select id="apb">${[1, 2, 3, 4, 5].map((n) => `<option ${n === cfg.adsPerBlock ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-          <label class="f">Duración máxima de cada canción<select id="msl">${[[0, 'Sin límite (completa)'], [120, '2 minutos'], [150, '2 min 30 s'], [180, '3 minutos'], [240, '4 minutos'], [300, '5 minutos']].map(([v, t]) => `<option value="${v}" ${v === (cfg.maxSongSeconds || 0) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+          <label class="f">Duración máxima de cada canción<select id="msl">${[[0, 'Sin límite (completa)'], [120, '2 minutos'], [150, '2 min 30 s'], [180, '3 minutos'], [240, '4 minutos'], [300, '5 minutos'], [360, '6 minutos'], [480, '8 minutos'], [600, '10 minutos']].map(([v, t]) => `<option value="${v}" ${v === (cfg.maxSongSeconds || 0) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
           <label class="check"><input type="checkbox" id="shuf" ${cfg.musicShuffle ? 'checked' : ''}> Orden aleatorio (música y comerciales)</label>
           <p class="small muted" style="grid-column:1/-1;margin:0">Útil para remixes largos: si la canción pasa de ese tiempo, baja el volumen suavemente y sigue lo que toque (comerciales u otra canción). Si es una mezcla larga, después de los comerciales continúa donde iba. Si termina antes, pasa normal.</p>
         </div>

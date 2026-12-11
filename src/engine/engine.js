@@ -398,6 +398,7 @@ export class Engine extends EventEmitter {
       settings.config_version, JSON.stringify(before), expectedStart, item.durationMs ?? null, this.now());
     const id = Number(r.lastInsertRowid);
     const nx = { id, kind: item.kind, mediaId, loopAdId: item.loopAdId ?? null, loopOffsetMs: item.loopOffsetMs ?? 0, durationMs: item.durationMs,
+      startMs: item.startMs ?? 0, cut: !!item.cut,
       ready: false, decidedState: before, configVersion: settings.config_version, title: this._title(item.kind, mediaId), adPlayId: null };
     if (item.kind === 'ad') {
       const ad = ctx.ads.find((a) => a.id === item.adId);

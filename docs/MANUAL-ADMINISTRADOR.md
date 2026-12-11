@@ -25,6 +25,7 @@ Muestra qué está al aire, qué sigue, el estado de la emisora, las cinco sedes
 
 ### Emisión y controles
 * **Regla de publicidad**: cuántas canciones suenan antes de cada comercial (inicia en 2). Use − / + y pulse «Guardar regla».
+* **Mezclas largas (mix)**: en «Duración máxima de cada canción» elija **6 minutos**, en «Comerciales por bloque» **3** y en «Canciones entre comerciales» **1**. Así, cada 6 minutos la música baja suave, suenan los 3 comerciales seguidos y la mezcla sigue donde iba. Funciona igual en la señal central y en los televisores en modo local. Si hay menos de 3 comerciales activos, en modo local el bloque trae los que haya (sin repetir).
 * **Pausar la música**: deja de programar canciones; si hay comerciales activos, solo sonará publicidad.
 * **Pausar la publicidad**: solo música (con el video del comercial en silencio de fondo). Un comercial que ya está sonando termina completo.
 * **Pausar programación**: al terminar lo que suena, las sedes ven «Programación en pausa», sin sonido. Los televisores siguen conectados.

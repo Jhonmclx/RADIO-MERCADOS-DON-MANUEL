@@ -167,8 +167,8 @@ export function registerPublicRoutes(router, app) {
     const musicPaused = !!s.music_paused; const adsPaused = !!s.ads_paused;
     const shuffle = !!s.music_shuffle;
     const maxSongSeconds = Number(s.max_song_seconds) || 0;
-    const version = crypto.createHash('sha256').update(JSON.stringify([ads.map((a) => a.sha256), songs.map((x) => x.sha256), s.songs_between_ads, musicPaused, adsPaused, shuffle, maxSongSeconds])).digest('hex').slice(0, 16);
-    json(res, 200, { version, local, songsBetweenAds: s.songs_between_ads, maxSongSeconds, musicPaused, adsPaused, shuffle, configVersion: s.config_version, ads, songs });
+    const version = crypto.createHash('sha256').update(JSON.stringify([ads.map((a) => a.sha256), songs.map((x) => x.sha256), s.songs_between_ads, s.ads_per_block, musicPaused, adsPaused, shuffle, maxSongSeconds])).digest('hex').slice(0, 16);
+    json(res, 200, { version, local, songsBetweenAds: s.songs_between_ads, adsPerBlock: Number(s.ads_per_block) || 1, maxSongSeconds, musicPaused, adsPaused, shuffle, configVersion: s.config_version, ads, songs });
   });
 
   router.get('/media/local/ad/:id/:file', (req, res, ctx) => {

@@ -60,7 +60,7 @@ function x264Args(cfg, { keyframeSeconds }) {
     '-force_key_frames', `expr:gte(t,n_forced*${keyframeSeconds})`];
 }
 
-function audioArgs(cfg) {
+export function audioArgs(cfg) {
   return ['-c:a', 'aac', '-b:a', `${cfg.video.audioBitrateK}k`, '-ar', '48000', '-ac', '2'];
 }
 

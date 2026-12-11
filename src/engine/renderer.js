@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { runProcess, makeSlateImage, makeSlateVideo } from '../media/ffmpeg.js';
+import { runProcess, makeSlateImage, makeSlateVideo, audioArgs } from '../media/ffmpeg.js';
 
 export const SLATES = {
   espera: { title: 'En un momento continuamos', subtitle: 'Su emisora del mercado' },
@@ -80,7 +80,7 @@ export class Renderer {
 
   /**
    * Renderiza un elemento. Devuelve { dir, segments:[{file,dur}], durationMs }.
-   * item: { id, kind, mediaId, loopAdId, loopOffsetMs, slate, durationMs }
+   * item: { id, kind, mediaId, loopAdId, loopOffsetMs, slate, durationMs, startMs, cut }
    */
   async render(item) {
     if (item.kind === 'slate') {
@@ -139,8 +139,16 @@ export class Renderer {
     }
     const base = ['-y', '-hide_banner', '-loglevel', 'error', '-stream_loop', '-1'];
     if (offsetS > 0) base.push('-ss', String(offsetS));
-    base.push('-i', videoSrc, '-i', songFile, '-map', '0:v:0', '-map', '1:a:0', '-t', durS);
-    const copyArgs = [...base, '-c:v', 'copy', '-c:a', 'copy', ...hlsOut];
+    base.push('-i', videoSrc);
+    // Mezcla larga con duración máxima: tramo desde startMs, con entrada y salida suaves (el audio se recodifica solo aquí).
+    const startS = (item.startMs || 0) / 1000;
+    if (startS > 0) base.push('-ss', startS.toFixed(3));
+    base.push('-i', songFile, '-map', '0:v:0', '-map', '1:a:0', '-t', durS);
+    const fades = [];
+    if (startS > 0) fades.push('afade=t=in:d=2');
+    if (item.cut) fades.push(`afade=t=out:st=${Math.max(0, item.durationMs / 1000 - 3).toFixed(3)}:d=3`);
+    const audio = fades.length ? ['-af', fades.join(','), ...audioArgs(this.cfg)] : ['-c:a', 'copy'];
+    const copyArgs = [...base, '-c:v', 'copy', ...audio, ...hlsOut];
     if (this.cfg.renderMode === 'copy') {
       try { await runProcess(this.cfg.ffmpeg, copyArgs, { onSpawn }); return; }
       catch (e) {
@@ -152,6 +160,6 @@ export class Renderer {
     await runProcess(this.cfg.ffmpeg, [...base, '-c:v', 'libx264', '-preset', preset, '-profile:v', 'main', '-level:v', '3.1', '-pix_fmt', 'yuv420p',
       '-b:v', `${bitrateK}k`, '-maxrate', `${Math.round(bitrateK * 1.2)}k`, '-bufsize', `${bitrateK * 2}k`,
       '-g', String(gop), '-keyint_min', String(gop), '-sc_threshold', '0', '-force_key_frames', `expr:gte(t,n_forced*${seg})`,
-      '-c:a', 'copy', ...hlsOut], { onSpawn });
+      ...audio, ...hlsOut], { onSpawn });
   }
 }

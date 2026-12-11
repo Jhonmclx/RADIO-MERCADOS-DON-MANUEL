@@ -112,3 +112,20 @@ test('modo aleatorio: determinista, sin repetir dentro de una ronda', () => {
   const again = run(6, { settings: settings({ music_shuffle: true, ads_paused: true }), ads: [], songs, inHours: true }).items.map((i) => i.songId);
   assert.deepEqual(items.map((i) => i.songId), again);
 });
+
+test('mezcla larga: cada 6 minutos se corta, suena el bloque de 3 comerciales y la mezcla sigue donde iba', () => {
+  const mix = { id: 7, duration_ms: 20 * 60_000 }; // mezcla de 20 minutos
+  const ads = [{ id: 10, weight: 1, duration_ms: 30_000 }, { id: 11, weight: 1, duration_ms: 30_000 }, { id: 12, weight: 1, duration_ms: 30_000 }];
+  const ctx = { settings: settings({ songs_between_ads: 1, ads_per_block: 3, max_song_seconds: 360 }), ads, songs: [mix], inHours: true };
+  const { items } = run(16, ctx);
+  assert.equal(pattern(items), 'CPPPCPPPCPPPCPPP');
+  const tramos = items.filter((i) => i.kind === 'song').map((i) => [i.startMs, i.durationMs, i.cut]);
+  assert.deepEqual(tramos, [[0, 360_000, true], [360_000, 360_000, true], [720_000, 360_000, true], [1_080_000, 120_000, false]]);
+  assert.deepEqual(items.slice(1, 4).map((i) => i.adId).sort(), [10, 11, 12], 'el bloque trae los 3 comerciales distintos');
+});
+
+test('sin duración máxima la canción suena completa y no queda tramo pendiente', () => {
+  const { items, state } = run(2, { settings: settings({ ads_paused: true, max_song_seconds: 0 }), ads: [], songs: [{ id: 7, duration_ms: 1_200_000 }], inHours: true });
+  assert.deepEqual(items.map((i) => [i.startMs, i.durationMs, i.cut]), [[0, 1_200_000, false], [0, 1_200_000, false]]);
+  assert.equal(state.songResume, null);
+});

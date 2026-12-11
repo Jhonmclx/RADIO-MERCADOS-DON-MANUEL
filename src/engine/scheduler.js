@@ -12,6 +12,7 @@ export function initialSchedulerState() {
     wrr: {},             // pesos actuales del reparto ponderado (smooth weighted round-robin)
     lastAiredAdId: null, // comercial que vuelve al ciclo silencioso tras emitirse
     loopPos: {},         // posición (ms) del ciclo silencioso de cada comercial
+    songResume: null,    // mezcla larga cortada por la duración máxima: { id, posMs } para seguir donde iba
   };
 }
 
@@ -101,7 +102,20 @@ export function decideNext(stateIn, ctx) {
   // Si el bloque quedó a medias porque ya no hay comerciales elegibles, se cierra limpiamente.
   if (state.adsInBlock > 0) { state.adsInBlock = 0; state.songsSinceAd = 0; }
 
-  const song = nextSong(state, ctx.songs, !!s.music_shuffle);
+  // Mezcla larga cortada por la duración máxima: después de los comerciales sigue donde iba (no vuelve al inicio).
+  const maxMs = Math.max(0, Math.floor(Number(s.max_song_seconds) || 0)) * 1000;
+  const rs = state.songResume;
+  state.songResume = null;
+  const resumed = maxMs > 0 && rs ? ctx.songs.find((x) => x.id === rs.id && rs.posMs < (x.duration_ms || 0)) : null;
+  const song = resumed || nextSong(state, ctx.songs, !!s.music_shuffle);
+  const startMs = resumed ? rs.posMs : 0;
+  let durationMs = song.duration_ms;
+  if (maxMs > 0 && song.duration_ms > 0 && song.duration_ms - startMs > maxMs) {
+    durationMs = maxMs;
+    state.songResume = { id: song.id, posMs: startMs + maxMs };
+  } else if (startMs > 0) {
+    durationMs = song.duration_ms - startMs;
+  }
   state.lastSongId = song.id;
   state.songsSinceAd += 1;
 
@@ -111,10 +125,10 @@ export function decideNext(stateIn, ctx) {
   let loopOffsetMs = 0;
   if (loopAd && loopAd.duration_ms > 0) {
     loopOffsetMs = (state.loopPos[loopAd.id] || 0) % loopAd.duration_ms;
-    state.loopPos[loopAd.id] = (loopOffsetMs + (song.duration_ms || 0)) % loopAd.duration_ms;
+    state.loopPos[loopAd.id] = (loopOffsetMs + (durationMs || 0)) % loopAd.duration_ms;
   }
   return {
-    item: { kind: 'song', songId: song.id, durationMs: song.duration_ms, loopAdId: loopAd ? loopAd.id : null, loopOffsetMs },
+    item: { kind: 'song', songId: song.id, durationMs, startMs, cut: state.songResume !== null, loopAdId: loopAd ? loopAd.id : null, loopOffsetMs },
     state,
   };
 }

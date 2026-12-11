@@ -529,7 +529,7 @@
     }).then(function (b) { return URL.createObjectURL(b); });
   }
 
-  var B = { songIdx: 0, songsSince: 0, playing: null, urls: [], returnPending: false, returnDeadline: 0, current: null };
+  var B = { songIdx: 0, songsSince: 0, blockLeft: 0, playing: null, urls: [], returnPending: false, returnDeadline: 0, current: null };
 
   function maybeStartBackup() {
     if (P.backup.active || !P.backup.ready || !P.backup.manifest) return;
@@ -568,8 +568,11 @@
     var adsOk = man.ads.length && !man.adsPaused;
     if (!songsOk && !adsOk) { B.idle = true; B.songPlaying = false; try { ba.pause(); } catch (e) { /* ignore */ } return; } // se reanuda con applyLocalSettings
     B.idle = false;
-    if (adsOk && (B.songsSince >= n || !songsOk)) {
-      // Bloque comercial desde el respaldo: video desde el inicio, con su audio.
+    if (adsOk && (B.blockLeft > 0 || B.songsSince >= n || !songsOk)) {
+      // Bloque comercial desde el respaldo: video desde el inicio, con su audio. Un bloque trae «comerciales por bloque»
+      // seguidos (sin pasar más veces que comerciales distintos haya, para no repetir el mismo dentro del bloque).
+      if (B.blockLeft <= 0) B.blockLeft = Math.max(1, Math.min(man.adsPerBlock || 1, man.ads.length));
+      B.blockLeft--;
       B.songsSince = 0;
       var ad = man.shuffle ? pickFromBag('ads', man.ads) : man.ads[B.adIdx = ((B.adIdx || 0) + 1) % man.ads.length];
       videoUrl(ad.url).then(function (u) {
@@ -582,13 +585,13 @@
           rec.endedAt = serverNow(); rec.completed = true; P.backupPlays.push(rec); lsSet('rmdm-bplays-' + SLUG, P.backupPlays);
           B.current = null; bv.onended = null; bv.onerror = null;
           var pm = P.backup.manifest;
-          if (pm.musicPaused || !pm.songs.length) { nextBackupItem(); return; } // solo comerciales: uno tras otro, sin volver al fondo
+          if (pm.musicPaused || !pm.songs.length || B.blockLeft > 0) { nextBackupItem(); return; } // solo comerciales o bloque a medias: el siguiente comercial, sin volver al fondo
           // De vuelta a la música: el fondo sigue con el comercial que va DESPUÉS del que acaba de salir.
           bv.muted = true; B.loopId = ad.id; nextLoop();
           nextBackupItem();
         };
         var p = bv.play(); if (p && p['catch']) p['catch'](function (er) { videoProblem('no se pudo iniciar el comercial', er); nextBackupItem(); });
-      })['catch'](function () { B.songsSince = 0; setTimeout(nextBackupItem, 1000); });
+      })['catch'](function () { B.songsSince = 0; B.blockLeft = 0; setTimeout(nextBackupItem, 1000); });
       return;
     }
     var song; var resumeAt = 0;
@@ -771,6 +774,7 @@
     try { bv.pause(); bv.muted = true; } catch (e) { /* ignore */ }
     B.songsSince = 0; B.loopUrl = null; B.loopId = null;
     var man = P.backup.manifest;
+    if (!man || !man.ads.length) B.blockLeft = 0; // si quedan comerciales, el bloque sigue con el siguiente
     if (man && man.songs.length && !man.musicPaused) { nextBackupItem(); refreshLoop(); }
     else setTimeout(nextBackupItem, 5000); // solo comerciales: reintenta sin quedar en un ciclo rápido
   }
