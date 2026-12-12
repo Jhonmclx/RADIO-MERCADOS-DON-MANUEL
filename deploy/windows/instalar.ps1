@@ -77,6 +77,9 @@ Write-Host "    FFmpeg: $ffmpegPath"
 
 # ---------------------------------------------------------------- 3. Detener la version anterior (si existe)
 function Detener-Radio {
+  # El vigilante revisa cada 5 min y volveria a arrancar la radio en plena actualizacion: se pausa (al final se registra de nuevo).
+  Disable-ScheduledTask -TaskName 'RadioDonManuel-Vigilante' -ErrorAction SilentlyContinue | Out-Null
+  Stop-ScheduledTask -TaskName 'RadioDonManuel-Vigilante' -ErrorAction SilentlyContinue
   Stop-ScheduledTask -TaskName 'RadioDonManuel' -ErrorAction SilentlyContinue
   Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |
     Where-Object { $_.CommandLine -like '*server.js*' -and $_.CommandLine -like '*RadioDonManuel*' -or $_.ExecutablePath -like "$Tools*" } |
@@ -84,7 +87,26 @@ function Detener-Radio {
   Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" -ErrorAction SilentlyContinue |
     Where-Object { $_.CommandLine -like '*iniciar-radio.cmd*' } |
     ForEach-Object { Invoke-CimMethod -InputObject $_ -MethodName Terminate -ErrorAction SilentlyContinue | Out-Null }
-  Start-Sleep -Seconds 2
+  # FFmpeg de la radio (preparando canciones o comerciales) tambien deja la carpeta en uso.
+  Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+    Where-Object { ($_.Name -eq 'ffmpeg.exe' -or $_.Name -eq 'ffprobe.exe' -or $_.Name -eq 'node.exe') -and ($_.ExecutablePath -like "$Tools*" -or $_.CommandLine -like '*RadioDonManuel*') } |
+    ForEach-Object { Invoke-CimMethod -InputObject $_ -MethodName Terminate -ErrorAction SilentlyContinue | Out-Null }
+  Start-Sleep -Seconds 3
+}
+
+# Borra la version anterior; si algo la tiene abierta, reintenta y al final la aparta con otro nombre.
+function Quitar-Version-Anterior {
+  if (-not (Test-Path $App)) { return }
+  for ($i = 1; $i -le 10; $i++) {
+    try { Remove-Item $App -Recurse -Force -ErrorAction Stop; return }
+    catch { if ($i -eq 1) { Aviso 'La carpeta de la radio sigue en uso; esperando a que se libere...' }; Detener-Radio; Start-Sleep -Seconds 3 }
+  }
+  try { Rename-Item $App ("app-vieja-" + (Get-Date -Format 'yyyyMMdd-HHmmss')) -ErrorAction Stop; return } catch { }
+  Write-Host ""
+  Write-Host "No se pudo reemplazar $App porque otro programa la tiene abierta." -ForegroundColor Red
+  Write-Host "Cierre las ventanas abiertas en esa carpeta (o reinicie el PC) y vuelva a pegar el comando. La musica y los datos no se tocaron." -ForegroundColor Red
+  Enable-ScheduledTask -TaskName 'RadioDonManuel-Vigilante' -ErrorAction SilentlyContinue | Out-Null
+  exit 1
 }
 Detener-Radio
 
@@ -107,7 +129,7 @@ $tmp = Join-Path $env:TEMP 'radio-src'
 if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
 Expand-Archive $zip -DestinationPath $tmp -Force
 $src = Get-ChildItem $tmp -Directory | Select-Object -First 1
-if (Test-Path $App) { Remove-Item $App -Recurse -Force }
+Quitar-Version-Anterior
 Move-Item $src.FullName $App
 
 # ---------------------------------------------------------------- 5. Configuracion
