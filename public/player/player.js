@@ -529,7 +529,7 @@
     }).then(function (b) { return URL.createObjectURL(b); });
   }
 
-  var B = { songIdx: 0, songsSince: 0, blockLeft: 0, playing: null, urls: [], returnPending: false, returnDeadline: 0, current: null };
+  var B = { songsSince: 0, blockLeft: 0, playing: null, urls: [], returnPending: false, returnDeadline: 0, current: null };
 
   function maybeStartBackup() {
     if (P.backup.active || !P.backup.ready || !P.backup.manifest) return;
@@ -600,7 +600,13 @@
     var rsSong = rs && man.maxSongSeconds && man.songs.filter(function (x) { return x.id === rs.id && x.sha256 === rs.sha; })[0];
     if (rsSong) { song = rsSong; resumeAt = rs.pos; }
     else if (man.shuffle) song = pickFromBag('songs', man.songs);
-    else { song = man.songs[B.songIdx % man.songs.length]; B.songIdx++; }
+    else {
+      // En orden: la que sigue a la última que sonó (recordada en el TV, también tras recargar).
+      var lastId = lsGet('rmdm-lastsong-' + SLUG, null), at = -1;
+      for (var si = 0; si < man.songs.length; si++) if (man.songs[si].id === lastId) at = si;
+      song = man.songs[(at + 1) % man.songs.length];
+    }
+    lsSet('rmdm-lastsong-' + SLUG, song.id);
     songUrl(song).then(function (u) {
       // La canción anterior se suelta de la memoria de una vez (una mezcla de 1 hora pesa ~60 MB).
       if (B.songUrl && B.songUrl.indexOf('blob:') === 0) { try { URL.revokeObjectURL(B.songUrl); } catch (e) { /* ignore */ } }
@@ -900,19 +906,30 @@
 
   // Orden aleatorio sin repetir: se baraja la lista completa y se recorre; al terminarla se vuelve a barajar,
   // evitando que el primero de la nueva vuelta sea el mismo que acaba de sonar.
-  B.bags = {};
+  // El orden aleatorio se guarda en el TV: así suenan TODAS las canciones (y todos los comerciales) antes de repetir,
+  // aunque el TV se recargue o se apague (antes, cada recarga barajaba de nuevo y volvían a sonar las mismas).
+  B.bags = lsGet('rmdm-bags-' + SLUG, {}) || {};
   window.RMDM_pick = function (k, l) { return pickFromBag(k, l); };
   function pickFromBag(kind, list) {
     var bag = B.bags[kind];
     var ids = list.map(function (x) { return x.id; });
-    if (bag) bag.queue = bag.queue.filter(function (id) { return ids.indexOf(id) >= 0; }); // quita lo eliminado
+    var has = function (arr, id) { return arr.indexOf(id) >= 0; };
+    if (bag) {
+      bag.queue = bag.queue.filter(function (id) { return has(ids, id); }); // quita lo eliminado
+      bag.played = (bag.played || []).filter(function (id) { return has(ids, id); });
+      // Lo nuevo (recién subido o recién descargado en el TV) entra en esta misma ronda, en un lugar al azar.
+      ids.forEach(function (id) {
+        if (!has(bag.queue, id) && !has(bag.played, id)) bag.queue.splice(Math.floor(Math.random() * (bag.queue.length + 1)), 0, id);
+      });
+    }
     if (!bag || !bag.queue.length) {
       var q = ids.slice();
       for (var i = q.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = q[i]; q[i] = q[j]; q[j] = t; }
       if (bag && q.length > 1 && q[0] === bag.last) { var t2 = q[0]; q[0] = q[q.length - 1]; q[q.length - 1] = t2; }
-      bag = B.bags[kind] = { queue: q, last: bag ? bag.last : null };
+      bag = B.bags[kind] = { queue: q, played: [], last: bag ? bag.last : null };
     }
-    var id = bag.queue.shift(); bag.last = id;
+    var id = bag.queue.shift(); bag.last = id; bag.played.push(id);
+    lsSet('rmdm-bags-' + SLUG, B.bags);
     for (var k = 0; k < list.length; k++) if (list[k].id === id) return list[k];
     return list[0];
   }
